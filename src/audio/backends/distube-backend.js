@@ -175,7 +175,44 @@ export const DistubeBackend = {
   getDistube() {
     return distube;
   },
-  
+
+  /**
+   * Play a track/URL in a voice channel
+   * @param {import('discord.js').VoiceChannel} voiceChannel
+   * @param {string} url - URL or search query
+   * @param {Object} options - Distube play options (member, textChannel, etc.)
+   * @returns {Promise<import('distube').Queue>}
+   */
+  async play(voiceChannel, url, options = {}) {
+    if (!distube) {
+      throw new Error('Distube not initialized - call setClient() first');
+    }
+    return distube.play(voiceChannel, url, options);
+  },
+
+  /**
+   * Get the playback queue for a guild
+   * @param {string} guildId
+   * @returns {import('distube').Queue | null}
+   */
+  getQueue(guildId) {
+    if (!distube) {
+      throw new Error('Distube not initialized');
+    }
+    return distube.getQueue(guildId);
+  },
+
+  /**
+   * Stop playback and disconnect from a guild's voice channel
+   * @param {string} guildId
+   */
+  stop(guildId) {
+    if (!distube) {
+      throw new Error('Distube not initialized');
+    }
+    distube.stop(guildId);
+  },
+
   /**
    * Cleanup
    */

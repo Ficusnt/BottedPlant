@@ -116,6 +116,26 @@ export async function cancelReminder(guildId, userId, reminderId) {
 }
 
 /**
+ * Remove all reminders for a user in a guild
+ * @param {string} guildId
+ * @param {string} userId
+ * @returns {Promise<number>} count of removed reminders
+ */
+export async function clearRemindersForUser(guildId, userId) {
+  const store = await load();
+  let count = 0;
+  for (const id of Object.keys(store.reminders)) {
+    const r = store.reminders[id];
+    if (r.guildId === guildId && r.userId === userId) {
+      delete store.reminders[id];
+      count++;
+    }
+  }
+  if (count > 0) {await save();}
+  return count;
+}
+
+/**
  * @returns {Promise<Object<string, Object>>}
  */
 export async function getBirthdays() {
@@ -173,6 +193,24 @@ export async function addReminder(guildId, userId, text, when, channelId) {
  */
 
 /**
+ * Parse a DD/MM or DD/MM/YYYY date string into { month, day }.
+ * Returns null for invalid dates (including impossible calendar dates like 31/02).
+ * @param {string} date
+ * @returns {{month: number, day: number} | null}
+ */
+export function parseBirthdayDate(date) {
+  if (!date) {return null;}
+  const parts = String(date).split('/').map(Number);
+  if (parts.length < 2 || parts.some(isNaN)) {return null;}
+  const day = parts[0];
+  const month = parts[1];
+  if (month < 1 || month > 12 || day < 1) {return null;}
+  const daysInMonth = new Date(2000, month, 0).getDate();
+  if (day > daysInMonth) {return null;}
+  return { month, day };
+}
+
+/**
  * @param {string} guildId
  * @param {string} userId
  * @param {string} date
@@ -181,11 +219,13 @@ export async function addReminder(guildId, userId, text, when, channelId) {
  */
 export async function addBirthday(guildId, userId, date, channelId) {
   const store = await load();
+  const parsed = parseBirthdayDate(date);
   store.birthdays[userId] = {
     date,
     channelId,
     guildId,
     lastAnnounced: null,
+    ...(parsed ? { month: parsed.month, day: parsed.day } : {}),
   };
   await save();
   return store.birthdays[userId];
@@ -199,7 +239,9 @@ export async function addBirthday(guildId, userId, date, channelId) {
  */
 export async function setBirthday(guildId, userId, birthday) {
   const store = await load();
-  store.birthdays[userId] = { ...birthday, guildId };
+  const parsed = parseBirthdayDate(birthday.date);
+  store.birthdays[userId] = { ...birthday, guildId, lastAnnounced: birthday.lastAnnounced ?? null,
+    ...(parsed ? { month: parsed.month, day: parsed.day } : {}) };
   await save();
   return store.birthdays[userId];
 }
@@ -318,19 +360,6 @@ export async function getTopUsers(guildId, limit = 10) {
     .map(([userId, entry]) => ({ userId: Number(userId), points: entry.points, streak: entry.streak || 0 }))
     .sort((a, b) => b.points - a.points)
     .slice(0, limit);
-}
-
-/**
- * @param {string} guildId
- * @param {string} userId
- * @param {Object} updates
- */
-export async function updatePointsEntry(guildId, userId, updates) {
-  const store = await load();
-  store.points[guildId] = store.points[guildId] || {};
-  const entry = store.points[guildId][userId] || { points: 0, streak: 0, lastDaily: null };
-  store.points[guildId][userId] = { ...entry, ...updates };
-  await save();
 }
 
 /**

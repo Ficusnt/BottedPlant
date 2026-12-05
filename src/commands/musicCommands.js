@@ -13,7 +13,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { logger } from '../logger.js';
-import { distube } from '../index.js';
+import { getActiveBackend } from '../audio/backends/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -87,8 +87,8 @@ async function handleMusicPlay(interaction) {
   }
 
   try {
-    const distube = interaction.client.distube;
-    await distube.play(voiceChannel, url, {
+    const backend = getActiveBackend();
+    await backend.play(voiceChannel, url, {
       member: interaction.member,
       textChannel: interaction.channel,
     });
@@ -116,8 +116,8 @@ async function handleMusicPlaylist(interaction) {
   }
 
   try {
-    const distube = interaction.client.distube;
-    await distube.play(voiceChannel, url, {
+    const backend = getActiveBackend();
+    await backend.play(voiceChannel, url, {
       member: interaction.member,
       textChannel: interaction.channel,
     });
@@ -226,8 +226,8 @@ async function handleQuerySelect(interaction) {
       return interaction.editReply({ content: '❌ El canal de voz ya no existe.' });
     }
 
-    const distube = client.distube;
-    await distube.play(voiceChannel, selectedSong.url, {
+    const backend = getActiveBackend();
+    await backend.play(voiceChannel, selectedSong.url, {
       member: interaction.member,
       textChannel: interaction.channel,
     });
@@ -251,10 +251,10 @@ async function handleQuerySelect(interaction) {
 /**
  * Handle /bp music skip
  */
-async function handleMusicSkip(interaction, client) {
+async function handleMusicSkip(interaction) {
   await interaction.deferReply();
 
-  const queue = distube.getQueue(interaction.guildId);
+  const queue = getActiveBackend().getQueue(interaction.guildId);
 
   if (!queue) {
     return interaction.editReply({ 
@@ -290,10 +290,10 @@ async function handleMusicSkip(interaction, client) {
 /**
  * Handle /bp music stop
  */
-async function handleMusicStop(interaction, client) {
+async function handleMusicStop(interaction) {
   await interaction.deferReply();
 
-  const queue = distube.getQueue(interaction.guildId);
+  const queue = getActiveBackend().getQueue(interaction.guildId);
 
   if (!queue) {
     return interaction.editReply({ 
@@ -315,10 +315,10 @@ async function handleMusicStop(interaction, client) {
 /**
  * Handle /bp music pause
  */
-async function handleMusicPause(interaction, client) {
+async function handleMusicPause(interaction) {
   await interaction.deferReply();
 
-  const queue = distube.getQueue(interaction.guildId);
+  const queue = getActiveBackend().getQueue(interaction.guildId);
 
   if (!queue) {
     return interaction.editReply({ 
@@ -340,10 +340,10 @@ async function handleMusicPause(interaction, client) {
 /**
  * Handle /bp music resume
  */
-async function handleMusicResume(interaction, client) {
+async function handleMusicResume(interaction) {
   await interaction.deferReply();
 
-  const queue = distube.getQueue(interaction.guildId);
+  const queue = getActiveBackend().getQueue(interaction.guildId);
 
   if (!queue) {
     return interaction.editReply({ 
@@ -365,10 +365,10 @@ async function handleMusicResume(interaction, client) {
 /**
  * Handle /bp music queue
  */
-async function handleMusicQueue(interaction, client) {
+async function handleMusicQueue(interaction) {
   await interaction.deferReply();
 
-  const queue = distube.getQueue(interaction.guildId);
+  const queue = getActiveBackend().getQueue(interaction.guildId);
 
   if (!queue || !queue.songs.length) {
     return interaction.editReply({ 
@@ -390,10 +390,10 @@ async function handleMusicQueue(interaction, client) {
 /**
  * Handle /bp music nowplaying
  */
-async function handleMusicNowPlaying(interaction, client) {
+async function handleMusicNowPlaying(interaction) {
   await interaction.deferReply();
 
-  const queue = distube.getQueue(interaction.guildId);
+  const queue = getActiveBackend().getQueue(interaction.guildId);
 
   if (!queue || !queue.songs.length) {
     return interaction.editReply({ 
@@ -425,10 +425,10 @@ async function handleMusicNowPlaying(interaction, client) {
 /**
  * Handle /bp music volume
  */
-async function handleMusicVolume(interaction, client) {
+async function handleMusicVolume(interaction) {
   await interaction.deferReply();
 
-  const queue = distube.getQueue(interaction.guildId);
+  const queue = getActiveBackend().getQueue(interaction.guildId);
   const volume = interaction.options.getInteger('volume');
 
   if (!queue) {
@@ -459,10 +459,10 @@ async function handleMusicVolume(interaction, client) {
 /**
  * Handle /bp music loop
  */
-async function handleMusicLoop(interaction, client) {
+async function handleMusicLoop(interaction) {
   await interaction.deferReply();
 
-  const queue = distube.getQueue(interaction.guildId);
+  const queue = getActiveBackend().getQueue(interaction.guildId);
   const mode = interaction.options.getString('mode');
 
   if (!queue) {
@@ -493,10 +493,10 @@ async function handleMusicLoop(interaction, client) {
 /**
  * Handle /bp music shuffle
  */
-async function handleMusicShuffle(interaction, client) {
+async function handleMusicShuffle(interaction) {
   await interaction.deferReply();
 
-  const queue = distube.getQueue(interaction.guildId);
+  const queue = getActiveBackend().getQueue(interaction.guildId);
 
   if (!queue || queue.songs.length <= 1) {
     return interaction.editReply({ 
@@ -518,10 +518,10 @@ async function handleMusicShuffle(interaction, client) {
 /**
  * Handle /bp music rewind
  */
-async function handleMusicRewind(interaction, client) {
+async function handleMusicRewind(interaction) {
   await interaction.deferReply();
 
-  const queue = distube.getQueue(interaction.guildId);
+  const queue = getActiveBackend().getQueue(interaction.guildId);
 
   if (!queue || !queue.previousSongs.length) {
     return interaction.editReply({ 
@@ -547,7 +547,7 @@ async function handleMusicRewind(interaction, client) {
 /**
  * Handle /bp music leave
  */
-async function handleMusicLeave(interaction, client) {
+async function handleMusicLeave(interaction) {
   await interaction.deferReply();
   return cmdLeave(interaction);
 }

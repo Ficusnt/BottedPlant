@@ -40,18 +40,15 @@ async function handleLeavesDaily(interaction) {
   const baseGain = 50;
   const bonusPct = Math.min(streak * 5, 50);
   const gained = Math.floor(baseGain * (1 + bonusPct / 100));
-  const total = await dataStore.addPoints(gid, uid, gained);
-  
-  await dataStore.updatePointsEntry(gid, uid, { 
-    lastDaily: today.toISOString(), 
-    streak 
-  });
+  const totalPoints = (entry.points || 0) + gained;
+
+  await dataStore.setDailyState(gid, uid, streak, totalPoints);
 
   return interaction.editReply(await phraseManager.getPhrase('economy', 'dailySuccess', {
     gained,
     bonusPct: bonusPct > 0 ? bonusPct : null,
     streak,
-    total
+    total: totalPoints
   }));
 }
 
@@ -247,7 +244,7 @@ async function handleLeavesRedeem(interaction) {
   }
 
   const isCreator = gamble.creator === interaction.user.id;
-  const isAdmin = interaction.memberPermissions.has('ManageMessages') || false;
+  const isAdmin = interaction.member?.permissions?.has('ManageMessages') || false;
   if (!isCreator && !isAdmin) {
     return interaction.editReply({ 
       content: await phraseManager.getPhrase('economy', 'gambleRedeemNoPerm')

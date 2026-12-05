@@ -89,6 +89,10 @@ async function handleUtilityInteraction(sub, interaction) {
     case 'coinflip': await interaction.reply(await phraseManager.getPhrase('fun', 'coinflip')); break;
     case 'phrase': await cmdPhrase(interaction); break;
     case 'announcements': await cmdConfigAnnouncements(interaction); break;
+    case 'set': await cmdConfigSet(interaction); break;
+    case 'get': await cmdConfigGet(interaction); break;
+    case 'list': await cmdConfigList(interaction); break;
+    case 'reset': await cmdConfigReset(interaction); break;
     default: return false;
   }
   return true;
@@ -117,6 +121,39 @@ async function cmdConfigAnnouncements(interaction) {
   
   await dataStore.setAnnouncementChannelId(interaction.guildId, channel.id);
   return interaction.reply({ content: `✅ Canal de anuncios de cumpleaños configurado a ${channel}.`, flags: MessageFlags.Ephemeral });
+}
+
+/**
+ * @param {ChatInputCommandInteraction & { guildId: string }} interaction
+ */
+async function cmdConfigSet(interaction) {
+  const key = interaction.options.getString('clave');
+  const value = interaction.options.getString('valor');
+  await dataStore.setGuildConfig(interaction.guildId, { [key]: value });
+  return interaction.reply({ content: `✅ Configuración \`${key}\` establecida a \`${value}\`.`, flags: MessageFlags.Ephemeral });
+}
+
+async function cmdConfigGet(interaction) {
+  const key = interaction.options.getString('clave');
+  const cfg = await dataStore.getGuildConfig(interaction.guildId);
+  return interaction.reply({ content: `\`${key}\` = \`${cfg[key] ?? 'No configurado'}\``, flags: MessageFlags.Ephemeral });
+}
+
+async function cmdConfigList(interaction) {
+  const cfg = await dataStore.getGuildConfig(interaction.guildId);
+  const entries = Object.entries(cfg).filter(([, v]) => v != null);
+  if (!entries.length) {return interaction.reply({ content: 'No hay configuración para este servidor.', flags: MessageFlags.Ephemeral });}
+  const list = entries.map(([k, v]) => `• \`${k}\`: \`${v}\``).join('\n');
+  return interaction.reply({ content: `**Configuración del servidor:**\n${list}`, flags: MessageFlags.Ephemeral });
+}
+
+async function cmdConfigReset(interaction) {
+  const key = interaction.options.getString('clave');
+  const cfg = await dataStore.getGuildConfig(interaction.guildId);
+  if (!(key in cfg)) {return interaction.reply({ content: `La clave \`${key}\` no está configurada.`, flags: MessageFlags.Ephemeral });}
+  delete cfg[key];
+  await dataStore.setGuildConfig(interaction.guildId, cfg);
+  return interaction.reply({ content: `✅ Configuración \`${key}\` resetada.`, flags: MessageFlags.Ephemeral });
 }
 
 export { handleUtilityInteraction, cmdConfigAnnouncements };

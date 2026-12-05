@@ -32,10 +32,6 @@ function getVoiceChannel(interaction) {
   return interaction.member.voice.channel || null;
 }
 
-function getQueue(interaction) {
-  return interaction.client.distube.getQueue(interaction.guildId);
-}
-
 function isPlaylistUrl(url) {
   return /(youtube\.com\/(playlist|watch)|youtu\.be)[^ ]*[?&]list=|soundcloud\.com\/[^ ]+\/sets\/|bandcamp\.com\/[^ ]+\/album\//i.test(url);
 }

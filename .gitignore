@@ -4,6 +4,7 @@ logs/
 data/media/
 data/cookies-yt.txt
 REFS/
+.codegraph/
 .env
 *.log
 TODO.md

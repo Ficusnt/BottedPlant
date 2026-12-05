@@ -51,7 +51,7 @@ async function handleRememberList(interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const user = interaction.options.getUser('usuario') || interaction.user;
-  const reminders = await dataStore.getReminders(interaction.guildId, user.id);
+  const reminders = await dataStore.getRemindersForUser(interaction.guildId, user.id);
 
   if (!reminders || reminders.length === 0) {
     return interaction.editReply({ 
@@ -160,11 +160,77 @@ async function handleBirthdayRemove(interaction) {
   return interaction.editReply(await phraseManager.getPhrase('birthdays', 'removed', 'hits', { id }));
 }
 
+/**
+ * Handle /bp remember clear
+ */
+async function handleRememberClear(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const count = await dataStore.clearRemindersForUser(interaction.guildId, interaction.user.id);
+  return interaction.editReply({
+    content: `✅ Se borraron ${count} recordatorio${count !== 1 ? 's' : ''}.`
+  });
+}
+
+/**
+ * Handle /bp birthday next — upcoming birthdays
+ */
+async function handleBirthdayNext(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const birthdays = await dataStore.getBirthdaysForGuild(interaction.guildId);
+  if (!birthdays || birthdays.length === 0) {
+    return interaction.editReply({ content: await phraseManager.getPhrase('reminders', 'birthdaysEmpty') });
+  }
+
+  const today = new Date();
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const upcoming = [];
+  for (const b of birthdays) {
+    const parsed = b.month != null && b.day != null
+      ? { month: b.month, day: b.day }
+      : dataStore.parseBirthdayDate(b.date);
+    if (!parsed) {continue;}
+    let occ = new Date(today.getFullYear(), parsed.month - 1, parsed.day);
+    if (occ < todayStart) {occ = new Date(today.getFullYear() + 1, parsed.month - 1, parsed.day);}
+    const days = Math.round((occ - todayStart) / 86400000);
+    upcoming.push({ ...b, days });
+  }
+  upcoming.sort((a, b) => a.days - b.days);
+  const next = upcoming.slice(0, 10);
+  const list = next.map((b, i) =>
+    `**${i + 1}.** <@${b.userId}> -- ${b.date} (en ${b.days} día${b.days !== 1 ? 's' : ''})`
+  ).join('\n');
+  return interaction.editReply({ content: `🎂 **Próximos cumpleaños:**\n${list}` });
+}
+
+/**
+ * Handle /bp birthday today
+ */
+async function handleBirthdayToday(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const birthdays = await dataStore.getBirthdaysForGuild(interaction.guildId);
+  const now = new Date();
+  const today = { month: now.getMonth() + 1, day: now.getDate() };
+  const todays = birthdays.filter((b) => {
+    const parsed = b.month != null && b.day != null
+      ? { month: b.month, day: b.day }
+      : dataStore.parseBirthdayDate(b.date);
+    return parsed && parsed.month === today.month && parsed.day === today.day;
+  });
+  if (!todays.length) {
+    return interaction.editReply({ content: '🎂 No hay cumpleaños hoy.' });
+  }
+  const list = todays.map((b) => `<@${b.userId}> -- ${b.date}`).join('\n');
+  return interaction.editReply({ content: `🎂 **Cumpleaños de hoy:**\n${list}` });
+}
+
 export {
   handleRememberAdd,
   handleRememberList,
   handleRememberCancel,
+  handleRememberClear,
   handleBirthdayAdd,
   handleBirthdayList,
   handleBirthdayRemove,
+  handleBirthdayNext,
+  handleBirthdayToday,
 };

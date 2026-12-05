@@ -1,10 +1,10 @@
 import { build } from 'esbuild';
 import { copyFileSync, mkdirSync, existsSync, readdirSync, statSync } from 'fs';
-import { join, resolve } from 'path';
+import { join, resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = resolve(__filename, '..');
+const __dirname = dirname(__filename);
 
 const isDev = process.argv.includes('--dev');
 const outdir = join(__dirname, '..', 'dist');
@@ -36,24 +36,20 @@ async function buildApp() {
     outdir,
     format: 'esm',
     external: [
-      '@discordjs/opus',
-      'libsodium-wrappers',
-      'ffmpeg-static',
-      '@snazzah/davey-win32-x64-msvc',
-      'discord.js',
-      'distube',
-      '@distube/soundcloud',
-      '@distube/yt-dlp',
-      'dotenv',
-      'pino',
-      'pino-pretty',
+      'discord.js',           // class-name mangling issue
+      'distube',              // depends on discord.js internals
+      '@distube/soundcloud',  // same
+      '@distube/yt-dlp',      // shells out to binary
+      'ffmpeg-static',        // binary
+      'libsodium-wrappers',   // native
+      'opusscript',           // WASM
+      '@snazzah/davey-win32-x64-msvc', // native (transitive)
     ],
     mainFields: ['module', 'main'],
-    conditions: ['module', 'import', 'require'],
     sourcemap: isDev,
     sourcesContent: isDev,
     treeShaking: true,
-    minify: false,
+    minify: !isDev,
     legalComments: 'none',
     logLevel: 'info',
     loader: {

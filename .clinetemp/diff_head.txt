@@ -1,0 +1,1578 @@
+warning: in the working copy of 'scripts/build.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tsconfig.json', LF will be replaced by CRLF the next time Git touches it
+diff --git a/.gitignore b/.gitignore
+index c2c6e15..19cc92e 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -4,6 +4,7 @@ logs/
+ data/media/
+ data/cookies-yt.txt
+ REFS/
++.codegraph/
+ .env
+ *.log
+ TODO.md
+\ No newline at end of file
+diff --git a/scripts/build.js b/scripts/build.js
+index 425fedf..37b89a1 100644
+--- a/scripts/build.js
++++ b/scripts/build.js
+@@ -1,10 +1,10 @@
+ import { build } from 'esbuild';
+ import { copyFileSync, mkdirSync, existsSync, readdirSync, statSync } from 'fs';
+-import { join, resolve } from 'path';
++import { join, resolve, dirname } from 'path';
+ import { fileURLToPath } from 'url';
+ 
+ const __filename = fileURLToPath(import.meta.url);
+-const __dirname = resolve(__filename, '..');
++const __dirname = dirname(__filename);
+ 
+ const isDev = process.argv.includes('--dev');
+ const outdir = join(__dirname, '..', 'dist');
+@@ -36,24 +36,20 @@ async function buildApp() {
+     outdir,
+     format: 'esm',
+     external: [
+-      '@discordjs/opus',
+-      'libsodium-wrappers',
+-      'ffmpeg-static',
+-      '@snazzah/davey-win32-x64-msvc',
+-      'discord.js',
+-      'distube',
+-      '@distube/soundcloud',
+-      '@distube/yt-dlp',
+-      'dotenv',
+-      'pino',
+-      'pino-pretty',
++      'discord.js',           // class-name mangling issue
++      'distube',              // depends on discord.js internals
++      '@distube/soundcloud',  // same
++      '@distube/yt-dlp',      // shells out to binary
++      'ffmpeg-static',        // binary
++      'libsodium-wrappers',   // native
++      'opusscript',           // WASM
++      '@snazzah/davey-win32-x64-msvc', // native (transitive)
+     ],
+     mainFields: ['module', 'main'],
+-    conditions: ['module', 'import', 'require'],
+     sourcemap: isDev,
+     sourcesContent: isDev,
+     treeShaking: true,
+-    minify: false,
++    minify: !isDev,
+     legalComments: 'none',
+     logLevel: 'info',
+     loader: {
+diff --git a/scripts/update_handler.js b/scripts/update_handler.js
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/src/audio/backends/distube-backend.js b/src/audio/backends/distube-backend.js
+index 5b5368e..798dee6 100644
+--- a/src/audio/backends/distube-backend.js
++++ b/src/audio/backends/distube-backend.js
+@@ -175,7 +175,44 @@ export const DistubeBackend = {
+   getDistube() {
+     return distube;
+   },
+-  
++
++  /**
++   * Play a track/URL in a voice channel
++   * @param {import('discord.js').VoiceChannel} voiceChannel
++   * @param {string} url - URL or search query
++   * @param {Object} options - Distube play options (member, textChannel, etc.)
++   * @returns {Promise<import('distube').Queue>}
++   */
++  async play(voiceChannel, url, options = {}) {
++    if (!distube) {
++      throw new Error('Distube not initialized - call setClient() first');
++    }
++    return distube.play(voiceChannel, url, options);
++  },
++
++  /**
++   * Get the playback queue for a guild
++   * @param {string} guildId
++   * @returns {import('distube').Queue | null}
++   */
++  getQueue(guildId) {
++    if (!distube) {
++      throw new Error('Distube not initialized');
++    }
++    return distube.getQueue(guildId);
++  },
++
++  /**
++   * Stop playback and disconnect from a guild's voice channel
++   * @param {string} guildId
++   */
++  stop(guildId) {
++    if (!distube) {
++      throw new Error('Distube not initialized');
++    }
++    distube.stop(guildId);
++  },
++
+   /**
+    * Cleanup
+    */
+diff --git a/src/audio/backends/lavalink-backend.js b/src/audio/backends/lavalink-backend.js
+index 46034ae..dcb76ff 100644
+--- a/src/audio/backends/lavalink-backend.js
++++ b/src/audio/backends/lavalink-backend.js
+@@ -178,7 +178,31 @@ export const LavalinkBackend = {
+   getClient() {
+     return lavalinkClient;
+   },
+-  
++
++  /**
++   * Playback control is not implemented on the Lavalink backend.
++   * Distube remains the active backend for voice playback.
++   */
++  async play() {
++    throw new Error('Playback control is not supported by the Lavalink backend');
++  },
++
++  /**
++   * Playback control is not implemented on the Lavalink backend.
++   * Distube remains the active backend for voice playback.
++   */
++  getQueue() {
++    throw new Error('Playback control is not supported by the Lavalink backend');
++  },
++
++  /**
++   * Playback control is not implemented on the Lavalink backend.
++   * Distube remains the active backend for voice playback.
++   */
++  stop() {
++    throw new Error('Playback control is not supported by the Lavalink backend');
++  },
++
+   /**
+    * Cleanup
+    */
+diff --git a/src/audio/backends/yt-dlp-backend.js b/src/audio/backends/yt-dlp-backend.js
+index 1643f07..eff55d5 100644
+--- a/src/audio/backends/yt-dlp-backend.js
++++ b/src/audio/backends/yt-dlp-backend.js
+@@ -172,7 +172,31 @@ export const YtDlpBackend = {
+     const supported = ['youtube', 'soundcloud', 'bandcamp', 'vimeo', 'twitch', 'bilibili', 'twitter', 'tiktok'];
+     return supported.includes(platform.toLowerCase());
+   },
+-  
++
++  /**
++   * Playback control is not implemented on the yt-dlp backend.
++   * The yt-dlp backend only supports search/getStream.
++   */
++  async play() {
++    throw new Error('Playback control is not supported by the yt-dlp backend');
++  },
++
++  /**
++   * Playback control is not implemented on the yt-dlp backend.
++   * The yt-dlp backend only supports search/getStream.
++   */
++  getQueue() {
++    throw new Error('Playback control is not supported by the yt-dlp backend');
++  },
++
++  /**
++   * Playback control is not implemented on the yt-dlp backend.
++   * The yt-dlp backend only supports search/getStream.
++   */
++  stop() {
++    throw new Error('Playback control is not supported by the yt-dlp backend');
++  },
++
+   /**
+    * Cleanup
+    */
+diff --git a/src/bpCommand.js b/src/bpCommand.js
+index 73e0037..2fb2b25 100644
+--- a/src/bpCommand.js
++++ b/src/bpCommand.js
+@@ -32,10 +32,6 @@ function getVoiceChannel(interaction) {
+   return interaction.member.voice.channel || null;
+ }
+ 
+-function getQueue(interaction) {
+-  return interaction.client.distube.getQueue(interaction.guildId);
+-}
+-
+ function isPlaylistUrl(url) {
+   return /(youtube\.com\/(playlist|watch)|youtu\.be)[^ ]*[?&]list=|soundcloud\.com\/[^ ]+\/sets\/|bandcamp\.com\/[^ ]+\/album\//i.test(url);
+ }
+diff --git a/src/cmdLeave.js b/src/cmdLeave.js
+index d6393cd..4cdd61b 100644
+--- a/src/cmdLeave.js
++++ b/src/cmdLeave.js
+@@ -1,15 +1,12 @@
+ import * as phraseManager from './phraseManager.js';
+ import { MessageFlags } from 'discord.js';
+ import { logger } from './logger.js';
++import { getActiveBackend } from './audio/backends/index.js';
+ 
+ function getVoiceChannel(interaction) {
+   return interaction.member.voice.channel || null;
+ }
+ 
+-function getQueue(interaction) {
+-  return interaction.client.distube.getQueue(interaction.guildId);
+-}
+-
+ async function cmdLeave(interaction) {
+   const voiceState = interaction.guild.members.me.voice;
+   if (!voiceState.channel) {
+@@ -19,8 +16,9 @@ async function cmdLeave(interaction) {
+   if (userChannel && userChannel.id !== voiceState.channel.id) {
+     return interaction.editReply({ content: await phraseManager.getPhrase('music', 'leaveUserNotInVoice'), flags: MessageFlags.Ephemeral });
+   }
+-  const queue = getQueue(interaction);
+-  if (queue) {interaction.client.distube.stop(interaction.guildId);}
++  const backend = getActiveBackend();
++  const queue = backend.getQueue(interaction.guildId);
++  if (queue) {backend.stop(interaction.guildId);}
+   try {
+     // Use voiceChannel.leave() instead of voiceState.disconnect() to avoid needing MoveMembers permission
+     await voiceState.channel.leave();
+diff --git a/src/commands/economyCommands.js b/src/commands/economyCommands.js
+index 8bc48a3..a3b467c 100644
+--- a/src/commands/economyCommands.js
++++ b/src/commands/economyCommands.js
+@@ -40,18 +40,15 @@ async function handleLeavesDaily(interaction) {
+   const baseGain = 50;
+   const bonusPct = Math.min(streak * 5, 50);
+   const gained = Math.floor(baseGain * (1 + bonusPct / 100));
+-  const total = await dataStore.addPoints(gid, uid, gained);
+-  
+-  await dataStore.updatePointsEntry(gid, uid, { 
+-    lastDaily: today.toISOString(), 
+-    streak 
+-  });
++  const totalPoints = (entry.points || 0) + gained;
++
++  await dataStore.setDailyState(gid, uid, streak, totalPoints);
+ 
+   return interaction.editReply(await phraseManager.getPhrase('economy', 'dailySuccess', {
+     gained,
+     bonusPct: bonusPct > 0 ? bonusPct : null,
+     streak,
+-    total
++    total: totalPoints
+   }));
+ }
+ 
+@@ -247,7 +244,7 @@ async function handleLeavesRedeem(interaction) {
+   }
+ 
+   const isCreator = gamble.creator === interaction.user.id;
+-  const isAdmin = interaction.memberPermissions.has('ManageMessages') || false;
++  const isAdmin = interaction.member?.permissions?.has('ManageMessages') || false;
+   if (!isCreator && !isAdmin) {
+     return interaction.editReply({ 
+       content: await phraseManager.getPhrase('economy', 'gambleRedeemNoPerm')
+diff --git a/src/commands/musicCommands.js b/src/commands/musicCommands.js
+index bd06eb1..2b7ba26 100644
+--- a/src/commands/musicCommands.js
++++ b/src/commands/musicCommands.js
+@@ -13,7 +13,7 @@ import path from 'path';
+ import fs from 'fs';
+ import { fileURLToPath } from 'url';
+ import { logger } from '../logger.js';
+-import { distube } from '../index.js';
++import { getActiveBackend } from '../audio/backends/index.js';
+ 
+ const __filename = fileURLToPath(import.meta.url);
+ const __dirname = path.dirname(__filename);
+@@ -87,8 +87,8 @@ async function handleMusicPlay(interaction) {
+   }
+ 
+   try {
+-    const distube = interaction.client.distube;
+-    await distube.play(voiceChannel, url, {
++    const backend = getActiveBackend();
++    await backend.play(voiceChannel, url, {
+       member: interaction.member,
+       textChannel: interaction.channel,
+     });
+@@ -116,8 +116,8 @@ async function handleMusicPlaylist(interaction) {
+   }
+ 
+   try {
+-    const distube = interaction.client.distube;
+-    await distube.play(voiceChannel, url, {
++    const backend = getActiveBackend();
++    await backend.play(voiceChannel, url, {
+       member: interaction.member,
+       textChannel: interaction.channel,
+     });
+@@ -226,8 +226,8 @@ async function handleQuerySelect(interaction) {
+       return interaction.editReply({ content: '❌ El canal de voz ya no existe.' });
+     }
+ 
+-    const distube = client.distube;
+-    await distube.play(voiceChannel, selectedSong.url, {
++    const backend = getActiveBackend();
++    await backend.play(voiceChannel, selectedSong.url, {
+       member: interaction.member,
+       textChannel: interaction.channel,
+     });
+@@ -251,10 +251,10 @@ async function handleQuerySelect(interaction) {
+ /**
+  * Handle /bp music skip
+  */
+-async function handleMusicSkip(interaction, client) {
++async function handleMusicSkip(interaction) {
+   await interaction.deferReply();
+ 
+-  const queue = distube.getQueue(interaction.guildId);
++  const queue = getActiveBackend().getQueue(interaction.guildId);
+ 
+   if (!queue) {
+     return interaction.editReply({ 
+@@ -290,10 +290,10 @@ async function handleMusicSkip(interaction, client) {
+ /**
+  * Handle /bp music stop
+  */
+-async function handleMusicStop(interaction, client) {
++async function handleMusicStop(interaction) {
+   await interaction.deferReply();
+ 
+-  const queue = distube.getQueue(interaction.guildId);
++  const queue = getActiveBackend().getQueue(interaction.guildId);
+ 
+   if (!queue) {
+     return interaction.editReply({ 
+@@ -315,10 +315,10 @@ async function handleMusicStop(interaction, client) {
+ /**
+  * Handle /bp music pause
+  */
+-async function handleMusicPause(interaction, client) {
++async function handleMusicPause(interaction) {
+   await interaction.deferReply();
+ 
+-  const queue = distube.getQueue(interaction.guildId);
++  const queue = getActiveBackend().getQueue(interaction.guildId);
+ 
+   if (!queue) {
+     return interaction.editReply({ 
+@@ -340,10 +340,10 @@ async function handleMusicPause(interaction, client) {
+ /**
+  * Handle /bp music resume
+  */
+-async function handleMusicResume(interaction, client) {
++async function handleMusicResume(interaction) {
+   await interaction.deferReply();
+ 
+-  const queue = distube.getQueue(interaction.guildId);
++  const queue = getActiveBackend().getQueue(interaction.guildId);
+ 
+   if (!queue) {
+     return interaction.editReply({ 
+@@ -365,10 +365,10 @@ async function handleMusicResume(interaction, client) {
+ /**
+  * Handle /bp music queue
+  */
+-async function handleMusicQueue(interaction, client) {
++async function handleMusicQueue(interaction) {
+   await interaction.deferReply();
+ 
+-  const queue = distube.getQueue(interaction.guildId);
++  const queue = getActiveBackend().getQueue(interaction.guildId);
+ 
+   if (!queue || !queue.songs.length) {
+     return interaction.editReply({ 
+@@ -390,10 +390,10 @@ async function handleMusicQueue(interaction, client) {
+ /**
+  * Handle /bp music nowplaying
+  */
+-async function handleMusicNowPlaying(interaction, client) {
++async function handleMusicNowPlaying(interaction) {
+   await interaction.deferReply();
+ 
+-  const queue = distube.getQueue(interaction.guildId);
++  const queue = getActiveBackend().getQueue(interaction.guildId);
+ 
+   if (!queue || !queue.songs.length) {
+     return interaction.editReply({ 
+@@ -425,10 +425,10 @@ async function handleMusicNowPlaying(interaction, client) {
+ /**
+  * Handle /bp music volume
+  */
+-async function handleMusicVolume(interaction, client) {
++async function handleMusicVolume(interaction) {
+   await interaction.deferReply();
+ 
+-  const queue = distube.getQueue(interaction.guildId);
++  const queue = getActiveBackend().getQueue(interaction.guildId);
+   const volume = interaction.options.getInteger('volume');
+ 
+   if (!queue) {
+@@ -459,10 +459,10 @@ async function handleMusicVolume(interaction, client) {
+ /**
+  * Handle /bp music loop
+  */
+-async function handleMusicLoop(interaction, client) {
++async function handleMusicLoop(interaction) {
+   await interaction.deferReply();
+ 
+-  const queue = distube.getQueue(interaction.guildId);
++  const queue = getActiveBackend().getQueue(interaction.guildId);
+   const mode = interaction.options.getString('mode');
+ 
+   if (!queue) {
+@@ -493,10 +493,10 @@ async function handleMusicLoop(interaction, client) {
+ /**
+  * Handle /bp music shuffle
+  */
+-async function handleMusicShuffle(interaction, client) {
++async function handleMusicShuffle(interaction) {
+   await interaction.deferReply();
+ 
+-  const queue = distube.getQueue(interaction.guildId);
++  const queue = getActiveBackend().getQueue(interaction.guildId);
+ 
+   if (!queue || queue.songs.length <= 1) {
+     return interaction.editReply({ 
+@@ -518,10 +518,10 @@ async function handleMusicShuffle(interaction, client) {
+ /**
+  * Handle /bp music rewind
+  */
+-async function handleMusicRewind(interaction, client) {
++async function handleMusicRewind(interaction) {
+   await interaction.deferReply();
+ 
+-  const queue = distube.getQueue(interaction.guildId);
++  const queue = getActiveBackend().getQueue(interaction.guildId);
+ 
+   if (!queue || !queue.previousSongs.length) {
+     return interaction.editReply({ 
+@@ -547,7 +547,7 @@ async function handleMusicRewind(interaction, client) {
+ /**
+  * Handle /bp music leave
+  */
+-async function handleMusicLeave(interaction, client) {
++async function handleMusicLeave(interaction) {
+   await interaction.deferReply();
+   return cmdLeave(interaction);
+ }
+diff --git a/src/commands/rememberCommands.js b/src/commands/rememberCommands.js
+index b725ebc..9a1fce0 100644
+--- a/src/commands/rememberCommands.js
++++ b/src/commands/rememberCommands.js
+@@ -51,7 +51,7 @@ async function handleRememberList(interaction) {
+   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+ 
+   const user = interaction.options.getUser('usuario') || interaction.user;
+-  const reminders = await dataStore.getReminders(interaction.guildId, user.id);
++  const reminders = await dataStore.getRemindersForUser(interaction.guildId, user.id);
+ 
+   if (!reminders || reminders.length === 0) {
+     return interaction.editReply({ 
+@@ -160,11 +160,77 @@ async function handleBirthdayRemove(interaction) {
+   return interaction.editReply(await phraseManager.getPhrase('birthdays', 'removed', 'hits', { id }));
+ }
+ 
++/**
++ * Handle /bp remember clear
++ */
++async function handleRememberClear(interaction) {
++  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
++  const count = await dataStore.clearRemindersForUser(interaction.guildId, interaction.user.id);
++  return interaction.editReply({
++    content: `✅ Se borraron ${count} recordatorio${count !== 1 ? 's' : ''}.`
++  });
++}
++
++/**
++ * Handle /bp birthday next — upcoming birthdays
++ */
++async function handleBirthdayNext(interaction) {
++  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
++  const birthdays = await dataStore.getBirthdaysForGuild(interaction.guildId);
++  if (!birthdays || birthdays.length === 0) {
++    return interaction.editReply({ content: await phraseManager.getPhrase('reminders', 'birthdaysEmpty') });
++  }
++
++  const today = new Date();
++  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
++  const upcoming = [];
++  for (const b of birthdays) {
++    const parsed = b.month != null && b.day != null
++      ? { month: b.month, day: b.day }
++      : dataStore.parseBirthdayDate(b.date);
++    if (!parsed) {continue;}
++    let occ = new Date(today.getFullYear(), parsed.month - 1, parsed.day);
++    if (occ < todayStart) {occ = new Date(today.getFullYear() + 1, parsed.month - 1, parsed.day);}
++    const days = Math.round((occ - todayStart) / 86400000);
++    upcoming.push({ ...b, days });
++  }
++  upcoming.sort((a, b) => a.days - b.days);
++  const next = upcoming.slice(0, 10);
++  const list = next.map((b, i) =>
++    `**${i + 1}.** <@${b.userId}> -- ${b.date} (en ${b.days} día${b.days !== 1 ? 's' : ''})`
++  ).join('\n');
++  return interaction.editReply({ content: `🎂 **Próximos cumpleaños:**\n${list}` });
++}
++
++/**
++ * Handle /bp birthday today
++ */
++async function handleBirthdayToday(interaction) {
++  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
++  const birthdays = await dataStore.getBirthdaysForGuild(interaction.guildId);
++  const now = new Date();
++  const today = { month: now.getMonth() + 1, day: now.getDate() };
++  const todays = birthdays.filter((b) => {
++    const parsed = b.month != null && b.day != null
++      ? { month: b.month, day: b.day }
++      : dataStore.parseBirthdayDate(b.date);
++    return parsed && parsed.month === today.month && parsed.day === today.day;
++  });
++  if (!todays.length) {
++    return interaction.editReply({ content: '🎂 No hay cumpleaños hoy.' });
++  }
++  const list = todays.map((b) => `<@${b.userId}> -- ${b.date}`).join('\n');
++  return interaction.editReply({ content: `🎂 **Cumpleaños de hoy:**\n${list}` });
++}
++
+ export {
+   handleRememberAdd,
+   handleRememberList,
+   handleRememberCancel,
++  handleRememberClear,
+   handleBirthdayAdd,
+   handleBirthdayList,
+   handleBirthdayRemove,
++  handleBirthdayNext,
++  handleBirthdayToday,
+ };
+diff --git a/src/dataStore.js b/src/dataStore.js
+index 993f12e..6c0acd1 100644
+--- a/src/dataStore.js
++++ b/src/dataStore.js
+@@ -115,6 +115,26 @@ export async function cancelReminder(guildId, userId, reminderId) {
+   return true;
+ }
+ 
++/**
++ * Remove all reminders for a user in a guild
++ * @param {string} guildId
++ * @param {string} userId
++ * @returns {Promise<number>} count of removed reminders
++ */
++export async function clearRemindersForUser(guildId, userId) {
++  const store = await load();
++  let count = 0;
++  for (const id of Object.keys(store.reminders)) {
++    const r = store.reminders[id];
++    if (r.guildId === guildId && r.userId === userId) {
++      delete store.reminders[id];
++      count++;
++    }
++  }
++  if (count > 0) {await save();}
++  return count;
++}
++
+ /**
+  * @returns {Promise<Object<string, Object>>}
+  */
+@@ -172,6 +192,21 @@ export async function addReminder(guildId, userId, text, when, channelId) {
+  * @returns {Promise<Array<Object>>}
+  */
+ 
++/**
++ * Parse a DD/MM or DD/MM/YYYY date string into { month, day }.
++ * @param {string} date
++ * @returns {{month: number, day: number} | null}
++ */
++export function parseBirthdayDate(date) {
++  if (!date) {return null;}
++  const parts = String(date).split('/').map(Number);
++  if (parts.length < 2 || parts.some(isNaN)) {return null;}
++  const day = parts[0];
++  const month = parts[1];
++  if (month < 1 || month > 12 || day < 1 || day > 31) {return null;}
++  return { month, day };
++}
++
+ /**
+  * @param {string} guildId
+  * @param {string} userId
+@@ -181,15 +216,17 @@ export async function addReminder(guildId, userId, text, when, channelId) {
+  */
+ export async function addBirthday(guildId, userId, date, channelId) {
+   const store = await load();
++  const parsed = parseBirthdayDate(date);
+   store.birthdays[userId] = {
+     date,
+     channelId,
+     guildId,
+     lastAnnounced: null,
++    ...(parsed ? { month: parsed.month, day: parsed.day } : {}),
+   };
+   await save();
+   return store.birthdays[userId];
+-}
++}
+ 
+ /**
+  * @param {string} guildId
+@@ -199,7 +236,9 @@ export async function addBirthday(guildId, userId, date, channelId) {
+  */
+ export async function setBirthday(guildId, userId, birthday) {
+   const store = await load();
+-  store.birthdays[userId] = { ...birthday, guildId };
++  const parsed = parseBirthdayDate(birthday.date);
++  store.birthdays[userId] = { ...birthday, guildId, lastAnnounced: birthday.lastAnnounced ?? null,
++    ...(parsed ? { month: parsed.month, day: parsed.day } : {}) };
+   await save();
+   return store.birthdays[userId];
+ }
+@@ -320,19 +359,6 @@ export async function getTopUsers(guildId, limit = 10) {
+     .slice(0, limit);
+ }
+ 
+-/**
+- * @param {string} guildId
+- * @param {string} userId
+- * @param {Object} updates
+- */
+-export async function updatePointsEntry(guildId, userId, updates) {
+-  const store = await load();
+-  store.points[guildId] = store.points[guildId] || {};
+-  const entry = store.points[guildId][userId] || { points: 0, streak: 0, lastDaily: null };
+-  store.points[guildId][userId] = { ...entry, ...updates };
+-  await save();
+-}
+-
+ /**
+  * @param {string} guildId
+  * @param {number} limit
+diff --git a/src/dataStore.js.bak b/src/dataStore.js.bak
+deleted file mode 100644
+index 377b6a4..0000000
+--- a/src/dataStore.js.bak
++++ /dev/null
+@@ -1,407 +0,0 @@
+-const fs = require('fs').promises;
+-const path = require('path');
+-const { logger } = require('./logger');
+-
+-const dataDir = path.join(__dirname, '..', 'data');
+-const storeFile = path.join(dataDir, 'store.json');
+-
+-let cache = null;
+-let saveQueue = Promise.resolve();
+-
+-async function ensureDataDir() {
+-  try {
+-    await fs.mkdir(dataDir, { recursive: true });
+-  } catch (err) {
+-    if (err.code !== 'EEXIST') throw err;
+-  }
+-}
+-
+-async function load() {
+-  if (cache) return cache;
+-  try {
+-    await ensureDataDir();
+-    try {
+-      const data = await fs.readFile(storeFile, 'utf8');
+-      cache = JSON.parse(data);
+-    } catch (err) {
+-      if (err.code === 'ENOENT') {
+-        cache = { reminders: {}, birthdays: {}, points: {}, gambles: {} };
+-        await save();
+-      } else {
+-        throw err;
+-      }
+-    }
+-    cache.reminders = cache.reminders || {};
+-    cache.birthdays = cache.birthdays || {};
+-    cache.points = cache.points || {};
+-    cache.gambles = cache.gambles || {};
+-    return cache;
+-  } catch (err) {
+-    logger.error({ err }, '[dataStore] Error loading store');
+-    cache = { reminders: {}, birthdays: {}, points: {}, gambles: {} };
+-    return cache;
+-  }
+-}
+-
+-async function save() {
+-  saveQueue = saveQueue.then(async () => {
+-    try {
+-      await ensureDataDir();
+-      await fs.writeFile(storeFile, JSON.stringify(cache, null, 2), 'utf8');
+-    } catch (err) {
+-      logger.error({ err }, '[dataStore] Error saving store');
+-    }
+-  });
+-  return saveQueue;
+-}
+-
+-async function getReminders() {
+-  const store = await load();
+-  return store.reminders;
+-}
+-
+-/**
+- * @param {string} guildId
+- * @param {string} userId
+- * @returns {Promise<Array<Object>>}
+- */
+-async function getRemindersForUser(guildId, userId) {
+-  const store = await load();
+-  return Object.values(store.reminders).filter(r => r.guildId === guildId && r.userId === userId);
+-}
+-
+-/**
+- * @param {string} guildId
+- * @param {string} userId
+- * @param {string} text
+- * @param {string} when
+- * @param {string} channelId
+- * @returns {Promise<string>}
+- */
+-async function addReminderForUser(guildId, userId, text, when, channelId) {
+-  const store = await load();
+-  const id = `${guildId}-${userId}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+-  store.reminders[id] = {
+-    id,
+-    guildId,
+-    userId,
+-    text,
+-    when: new Date(when).toISOString(),
+-    channelId,
+-    createdAt: new Date().toISOString(),
+-  };
+-  await save();
+-  return id;
+-}
+-
+-/**
+- * @param {string} guildId
+- * @param {string} userId
+- * @param {string} reminderId
+- * @returns {Promise<boolean>}
+- */
+-async function cancelReminder(guildId, userId, reminderId) {
+-  const store = await load();
+-  const reminder = store.reminders[reminderId];
+-  if (!reminder || reminder.guildId !== guildId || reminder.userId !== userId) {
+-    return false;
+-  }
+-  delete store.reminders[reminderId];
+-  await save();
+-  return true;
+-}
+-
+-/**
+- * @returns {Promise<Object<string, Object>>}
+- */
+-async function getBirthdays() {
+-  const store = await load();
+-  return store.birthdays;
+-}
+-
+-/**
+- * @param {string} guildId
+- * @returns {Promise<Array<Object>>}
+- */
+-async function getBirthdaysForGuild(guildId) {
+-  const store = await load();
+-  return Object.entries(store.birthdays)
+-    .filter(([, b]) => b.guildId === guildId)
+-    .map(([userId, b]) => ({ userId, ...b }));
+-}
+-
+-async function removeReminder(id) {
+-  const store = await load();
+-  const deleted = store.reminders[id];
+-  delete store.reminders[id];
+-  await save();
+-  return deleted;
+-}
+-
+-/**
+- * @param {string} guildId
+- * @param {string} userId
+- * @param {string} text
+- * @param {string} when
+- * @param {string} channelId
+- * @returns {Promise<string>}
+- */
+-async function addReminder(guildId, userId, text, when, channelId) {
+-  const store = await load();
+-  const id = `${guildId}-${userId}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+-  store.reminders[id] = {
+-    id,
+-    guildId,
+-    userId,
+-    text,
+-    when: new Date(when).toISOString(),
+-    channelId,
+-    createdAt: new Date().toISOString(),
+-  };
+-  await save();
+-  return id;
+-}
+-
+-/**
+- * @param {string} guildId
+- * @param {string} userId
+- * @returns {Promise<Array<Object>>}
+- */
+-async function getReminders(guildId, userId) {
+-  const store = await load();
+-  return Object.values(store.reminders).filter(r => r.guildId === guildId && r.userId === userId);
+-}
+-
+-/**
+- * @param {string} guildId
+- * @param {string} userId
+- * @param {string} date
+- * @param {string} channelId
+- * @returns {Promise<Object>}
+- */
+-async function addBirthday(guildId, userId, date, channelId) {
+-  const store = await load();
+-  store.birthdays[userId] = {
+-    date,
+-    channelId,
+-    guildId,
+-    lastAnnounced: null,
+-  };
+-  await save();
+-  return store.birthdays[userId];
+-}
+-
+-/**
+- * @param {string} guildId
+- * @returns {Promise<Array<Object>>}
+- */
+-async function getBirthdaysForGuild(guildId) {
+-  const store = await load();
+-  return Object.entries(store.birthdays)
+-    .filter(([, b]) => b.guildId === guildId)
+-    .map(([userId, b]) => ({ userId, ...b }));
+-}
+-
+-/**
+- * @param {string} guildId
+- * @param {string} userId
+- * @param {Object} birthday
+- * @returns {Promise<Object>}
+- */
+-async function setBirthday(guildId, userId, birthday) {
+-  const store = await load();
+-  store.birthdays[userId] = { ...birthday, guildId };
+-  await save();
+-  return store.birthdays[userId];
+-}
+-
+-/**
+- * @param {string} userId
+- * @returns {Promise<Object|null>}
+- */
+-async function getBirthday(userId) {
+-  const store = await load();
+-  return store.birthdays[userId] || null;
+-}
+-
+-/**
+- * @param {string} guildId
+- * @param {string} userId
+- * @returns {Promise<Object|undefined>}
+- */
+-async function removeBirthday(guildId, userId) {
+-  const store = await load();
+-  if (store.birthdays[userId] && store.birthdays[userId].guildId === guildId) {
+-    const deleted = store.birthdays[userId];
+-    delete store.birthdays[userId];
+-    await save();
+-    return deleted;
+-  }
+-  return undefined;
+-}
+-
+-async function markBirthdayAnnounced(userId, year) {
+-  const store = await load();
+-  if (store.birthdays[userId]) {
+-    store.birthdays[userId].lastAnnounced = year;
+-    await save();
+-  }
+-}
+-
+-async function wasBirthdayAnnounced(userId, year) {
+-  const store = await load();
+-  return store.birthdays[userId]?.lastAnnounced === year;
+-}
+-
+-// ---------------- Guild Config ----------------
+-
+-async function getGuildConfig(guildId) {
+-  const store = await load();
+-  store.guilds = store.guilds || {};
+-  return store.guilds[guildId] || {};
+-}
+-
+-async function setGuildConfig(guildId, config) {
+-  const store = await load();
+-  store.guilds = store.guilds || {};
+-  store.guilds[guildId] = { ...(store.guilds[guildId] || {}), ...config };
+-  await save();
+-  return store.guilds[guildId];
+-}
+-
+-async function getAnnouncementChannelId(guildId) {
+-  const config = await getGuildConfig(guildId);
+-  return config.announcementChannelId || null;
+-}
+-
+-async function setAnnouncementChannelId(guildId, channelId) {
+-  return setGuildConfig(guildId, { announcementChannelId: channelId });
+-}
+-
+-// ---------------- Points ----------------
+-
+-async function getPointsEntry(guildId, userId) {
+-  const store = await load();
+-  const g = store.points[guildId] || {};
+-  return g[userId] || { points: 0, streak: 0, lastDaily: null };
+-}
+-
+-async function getUserPoints(guildId, userId) {
+-  const entry = await getPointsEntry(guildId, userId);
+-  return entry.points;
+-}
+-
+-async function addPoints(guildId, userId, amount) {
+-  const store = await load();
+-  const entry = await getPointsEntry(guildId, userId);
+-  entry.points += amount;
+-  store.points[guildId] = store.points[guildId] || {};
+-  store.points[guildId][userId] = entry;
+-  await save();
+-}
+-
+-async function deductPoints(guildId, userId, amount) {
+-  const store = await load();
+-  const entry = await getPointsEntry(guildId, userId);
+-  if (entry.points < amount) return false;
+-  entry.points -= amount;
+-  store.points[guildId] = store.points[guildId] || {};
+-  store.points[guildId][userId] = entry;
+-  await save();
+-  return true;
+-}
+-
+-async function setDailyState(guildId, userId, streak, totalPoints) {
+-  const store = await load();
+-  store.points[guildId] = store.points[guildId] || {};
+-  store.points[guildId][userId] = {
+-    points: totalPoints,
+-    streak,
+-    lastDaily: new Date().toISOString(),
+-  };
+-  await save();
+-}
+-
+-async function getTopUsers(guildId, limit = 10) {
+-  const store = await load();
+-  const g = store.points[guildId] || {};
+-  return Object.entries(g)
+-    .map(([userId, entry]) => ({ userId: Number(userId), points: entry.points, streak: entry.streak || 0 }))
+-    .sort((a, b) => b.points - a.points)
+-    .slice(0, limit);
+-}
+-
+-/**
+- * @param {string} guildId
+- * @param {string} userId
+- * @param {Object} updates
+- */
+-async function updatePointsEntry(guildId, userId, updates) {
+-  const store = await load();
+-  store.points[guildId] = store.points[guildId] || {};
+-  const entry = store.points[guildId][userId] || { points: 0, streak: 0, lastDaily: null };
+-  store.points[guildId][userId] = { ...entry, ...updates };
+-  await save();
+-}
+-
+-/**
+- * @param {string} guildId
+- * @param {number} limit
+- * @returns {Promise<Array<{userId: number, points: number, streak: number}>>}
+- */
+-async function getLeaderboard(guildId, limit = 10) {
+-  return getTopUsers(guildId, limit);
+-}
+-
+-// ---------------- Gambles ----------------
+-
+-async function getGamble(id) {
+-  const store = await load();
+-  return store.gambles[id] || null;
+-}
+-
+-async function createGamble(id, gamble) {
+-  const store = await load();
+-  store.gambles[id] = gamble;
+-  await save();
+-  return gamble;
+-}
+-
+-async function saveGamble(id, gamble) {
+-  const store = await load();
+-  store.gambles[id] = gamble;
+-  await save();
+-  return gamble;
+-}
+-
+-module.exports = {
+-  getReminders,
+-  getRemindersForUser,
+-  getBirthdays,
+-  getBirthdaysForGuild,
+-  addReminder,
+-  addReminderForUser,
+-  removeReminder,
+-  cancelReminder,
+-  setBirthday,
+-  addBirthday,
+-  getBirthday,
+-  removeBirthday,
+-  getPointsEntry,
+-  getUserPoints,
+-  addPoints,
+-  deductPoints,
+-  setDailyState,
+-  getTopUsers,
+-  updatePointsEntry,
+-  getLeaderboard,
+-  getGamble,
+-  createGamble,
+-  saveGamble,
+-  markBirthdayAnnounced,
+-  wasBirthdayAnnounced,
+-  getGuildConfig,
+-  setGuildConfig,
+-  getAnnouncementChannelId,
+-  setAnnouncementChannelId,
+-};
+\ No newline at end of file
+diff --git a/src/handlers/reminderHandler.js b/src/handlers/reminderHandler.js
+index f321373..e59c261 100644
+--- a/src/handlers/reminderHandler.js
++++ b/src/handlers/reminderHandler.js
+@@ -2,9 +2,12 @@ import {
+   handleRememberAdd,
+   handleRememberList,
+   handleRememberCancel,
++  handleRememberClear,
+   handleBirthdayAdd,
+   handleBirthdayList,
+   handleBirthdayRemove,
++  handleBirthdayNext,
++  handleBirthdayToday,
+ } from '../commands/rememberCommands.js';
+ 
+ async function handleReminderInteraction(group, sub, interaction) {
+@@ -14,6 +17,8 @@ async function handleReminderInteraction(group, sub, interaction) {
+       case 'add': await handleRememberAdd(interaction); break;
+       case 'list': await handleRememberList(interaction); break;
+       case 'cancel': await handleRememberCancel(interaction); break;
++      case 'remove': await handleRememberCancel(interaction); break;
++      case 'clear': await handleRememberClear(interaction); break;
+       default: return false;
+     }
+     return true;
+@@ -25,6 +30,8 @@ async function handleReminderInteraction(group, sub, interaction) {
+       case 'add': await handleBirthdayAdd(interaction); break;
+       case 'list': await handleBirthdayList(interaction); break;
+       case 'remove': await handleBirthdayRemove(interaction); break;
++      case 'next': await handleBirthdayNext(interaction); break;
++      case 'today': await handleBirthdayToday(interaction); break;
+       default: return false;
+     }
+     return true;
+diff --git a/src/handlers/utilityHandler.js b/src/handlers/utilityHandler.js
+index 0683e12..33ffa0f 100644
+--- a/src/handlers/utilityHandler.js
++++ b/src/handlers/utilityHandler.js
+@@ -89,6 +89,10 @@ async function handleUtilityInteraction(sub, interaction) {
+     case 'coinflip': await interaction.reply(await phraseManager.getPhrase('fun', 'coinflip')); break;
+     case 'phrase': await cmdPhrase(interaction); break;
+     case 'announcements': await cmdConfigAnnouncements(interaction); break;
++    case 'set': await cmdConfigSet(interaction); break;
++    case 'get': await cmdConfigGet(interaction); break;
++    case 'list': await cmdConfigList(interaction); break;
++    case 'reset': await cmdConfigReset(interaction); break;
+     default: return false;
+   }
+   return true;
+@@ -119,5 +123,38 @@ async function cmdConfigAnnouncements(interaction) {
+   return interaction.reply({ content: `✅ Canal de anuncios de cumpleaños configurado a ${channel}.`, flags: MessageFlags.Ephemeral });
+ }
+ 
++/**
++ * @param {ChatInputCommandInteraction & { guildId: string }} interaction
++ */
++async function cmdConfigSet(interaction) {
++  const key = interaction.options.getString('clave');
++  const value = interaction.options.getString('valor');
++  await dataStore.setGuildConfig(interaction.guildId, { [key]: value });
++  return interaction.reply({ content: `✅ Configuración \`${key}\` establecida a \`${value}\`.`, flags: MessageFlags.Ephemeral });
++}
++
++async function cmdConfigGet(interaction) {
++  const key = interaction.options.getString('clave');
++  const cfg = await dataStore.getGuildConfig(interaction.guildId);
++  return interaction.reply({ content: `\`${key}\` = \`${cfg[key] ?? 'No configurado'}\``, flags: MessageFlags.Ephemeral });
++}
++
++async function cmdConfigList(interaction) {
++  const cfg = await dataStore.getGuildConfig(interaction.guildId);
++  const entries = Object.entries(cfg).filter(([, v]) => v != null);
++  if (!entries.length) {return interaction.reply({ content: 'No hay configuración para este servidor.', flags: MessageFlags.Ephemeral });}
++  const list = entries.map(([k, v]) => `• \`${k}\`: \`${v}\``).join('\n');
++  return interaction.reply({ content: `**Configuración del servidor:**\n${list}`, flags: MessageFlags.Ephemeral });
++}
++
++async function cmdConfigReset(interaction) {
++  const key = interaction.options.getString('clave');
++  const cfg = await dataStore.getGuildConfig(interaction.guildId);
++  if (!(key in cfg)) {return interaction.reply({ content: `La clave \`${key}\` no está configurada.`, flags: MessageFlags.Ephemeral });}
++  delete cfg[key];
++  await dataStore.setGuildConfig(interaction.guildId, cfg);
++  return interaction.reply({ content: `✅ Configuración \`${key}\` resetada.`, flags: MessageFlags.Ephemeral });
++}
++
+ export { handleUtilityInteraction, cmdConfigAnnouncements };
+ 
+diff --git a/src/index.js b/src/index.js
+index 5145212..29398f6 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -134,16 +134,19 @@ client.on('messageCreate', async (message) => {
+ // ---- Voice inactivity timeout ----
+ setInterval(() => {
+   for (const guild of client.guilds.cache.values()) {
+-    if (distube) {
+-      const queue = distube.getQueue(guild.id);
++    try {
++      const backend = getActiveBackend();
++      const queue = backend.getQueue(guild.id);
+       if (queue) {
+-        const now = Date.now();
+-        const lastActivity = queue.lastActivity || queue.playing?.timestamp || now;
+-        if (now - lastActivity > 10 * 60 * 1000) {
+-          logger.info(`[VoiceTimeout] Disconnecting from ${guild.name} (inactive)`);
+-          queue.stop();
++        const voiceChannel = queue.voiceChannel;
++        const hasListeners = voiceChannel?.members?.some(m => !m.user.bot);
++        if (!hasListeners) {
++          logger.info(`[VoiceTimeout] Disconnecting from ${guild.name} (no listeners)`);
++          backend.stop(guild.id);
+         }
+       }
++    } catch (err) {
++      // Backend may not be ready yet; skip this tick
+     }
+   }
+ }, 60 * 1000);
+@@ -153,9 +156,14 @@ async function checkBirthdays() {
+   const now = new Date();
+   if (now.getHours() !== 10 || now.getMinutes() !== 0) {return;}
+ 
+-  const birthdays = await dataStore.getAllBirthdays();
++  const birthdays = await dataStore.getBirthdays();
+   const today = { month: now.getMonth() + 1, day: now.getDate() };
+-  const todaysUsers = Object.entries(birthdays).filter(([, b]) => b.month === today.month && b.day === today.day);
++  const todaysUsers = Object.entries(birthdays).filter(([, b]) => {
++    const parsed = b.month != null && b.day != null
++      ? { month: b.month, day: b.day }
++      : dataStore.parseBirthdayDate(b.date);
++    return parsed && parsed.month === today.month && parsed.day === today.day;
++  });
+   if (!todaysUsers.length) {return;}
+ 
+   const year = now.getFullYear();
+diff --git a/src/index.js.bak b/src/index.js.bak
+deleted file mode 100644
+index b71940d..0000000
+--- a/src/index.js.bak
++++ /dev/null
+@@ -1,256 +0,0 @@
+-// @ts-nocheck
+-/**
+- * @typedef {import('discord.js').ChatInputCommandInteraction} ChatInputCommandInteraction
+- * @typedef {import('distube').Queue} Queue
+- * @typedef {import('distube').Song} Song
+- * @typedef {import('distube').Playlist} Playlist
+- * @typedef {import('discord.js').Guild} Guild
+- * @typedef {import('discord.js').VoiceChannel} VoiceChannel
+- * @typedef {import('discord.js').TextChannel} TextChannel
+- * @typedef {import('discord.js').Collection} Collection
+- * @typedef {import('distube').DisTubeEvents} DisTubeEvents
+- */
+-
+-import { Client, GatewayIntentBits, ActivityType } from 'discord.js';
+-import config from './config.js';
+-import { logger } from './logger.js';
+-import { registerSlashCommands, handleInteraction } from './bpCommand.js';
+-import { handleMessage } from './handlers/messageHandler.js';
+-import { scheduleReminders } from './handlers/reminders.js';
+-import * as dataStore from './dataStore.js';
+-import { loadShitposts, loadMedia } from './shitpost.js';
+-import * as phraseManager from './phraseManager.js';
+-import { formatDuration, trackEmbed, playlistEmbed } from './embeds.js';
+-import { getFfmpegPath } from './ffmpeg.js';
+-import { autoInitialize, getActiveBackend, shutdownAll } from './audio/backends/index.js';
+-
+-/** @type {import('discord.js').Client & { distube: import('distube').DisTube }} */
+-let client;
+-
+-/** @type {import('distube').DisTube} */
+-let distube;
+-
+-if (!config.token) {
+-  logger.error('DISCORD_TOKEN is missing. Create a .env file from .env.example');
+-  process.exit(1);
+-}
+-
+-// Initialize audio backend (defaults to Distube for backward compatibility)
+-const backendConfig = {
+-  ytdlpPath: config.ytdlpPath,
+-  cookiesFile: config.cookiesFile,
+-  ffmpegOptions: {},
+-  lavalink: config.lavalink,
+-};
+-
+-client = /** @type {import('discord.js').Client & { distube: import('distube').DisTube }} */ (new Client({
+-  intents: [
+-    GatewayIntentBits.Guilds,
+-    GatewayIntentBits.GuildMessages,
+-    GatewayIntentBits.GuildVoiceStates,
+-    GatewayIntentBits.MessageContent,
+-    GatewayIntentBits.GuildPresences,
+-  ],
+-}) /** @type {import('discord.js').Client & { distube: import('distube').DisTube }} */);
+-
+-// Initialize audio backend after client is created
+-await autoInitialize(backendConfig);
+-
+-// Set Discord client on Distube backend if using Distube
+-const activeBackend = getActiveBackend();
+-if (activeBackend.name === 'distube' && activeBackend.setClient) {
+-  activeBackend.setClient(client);
+-  distube = activeBackend.getDistube();
+-  client.distube = distube;
+-}
+-
+-console.log(`[Audio] Using backend: ${activeBackend.name}`);
+-
+-// ---- DisTube event handlers (only if using Distube backend) ----
+-if (distube) {
+-  // @ts-ignore
+-  distube
+-    .on('playSong', (queue, song) => {
+-      // Plain text only: title, duration, requester (no embed, no phrases)
+-      const duration = formatDuration(song.duration);
+-      const requester = song.member.displayName || 'Alguien';
+-      /** @type {import('discord.js').TextChannel} */
+-      const textChannel = queue.textChannel;
+-      textChannel
+-        .send(`🎵 **${song.name}** — pedida por **${requester}**`)
+-        .catch((e) => logger.error({ err: e }, '[distube] playSong send error'));
+-    })
+-    .on('addSong', (queue, song) => {
+-      const embed = trackEmbed(song, ' Añadida a la cola');
+-      /** @type {import('discord.js').TextChannel} */
+-      const textChannel = queue.textChannel;
+-      textChannel
+-        .send({ content: song.url, embeds: [embed] })
+-        .catch((e) => logger.error({ err: e }, '[distube] addSong send error'));
+-    })
+-    .on('addList', (queue, playlist) => {
+-      const embed = playlistEmbed(playlist);
+-      /** @type {import('discord.js').TextChannel} */
+-      const textChannel = queue.textChannel;
+-      textChannel
+-        .send({ content: playlist.url, embeds: [embed] })
+-        .catch((e) => logger.error({ err: e }, '[distube] addList send error'));
+-    })
+-    .on('error', (channel, error) => {
+-      logger.error({ err: error }, '[distube] error');
+-      if (channel && channel.send) {
+-        channel.send('❌ Error al reproducir: ' + error.message).catch(() => {});
+-      }
+-    })
+-    .on('empty', (channel) => {
+-      logger.info('[distube] Queue empty, leaving voice channel');
+-    })
+-    .on('finish', (queue) => {
+-      logger.info('[distube] Queue finished');
+-    });
+-}l = queue.textChannel;
+-    textChannel
+-      .send({ embeds: [embed] })
+-      .catch((e) => logger.error({ err: e }, '[distube] addList send error'));
+-  })
+-// ---- Client events ----
+-// discord.js v14.27+ renames 'ready' → 'clientReady' (old name stops emitting in v15)
+-client.once('clientReady', () => {
+-  logger.info('Fotosintesis lista!');
+-  logger.info('La planta digital a su servicio!');
+-  client.user.setActivity('🍃 el unico bot que no te deja plantado — /bp help', {
+-    type: ActivityType.Listening,
+-  });
+-
+-  registerSlashCommands(client).catch((err) =>
+-    logger.error({ err }, 'Error registering slash commands')
+-  );
+-  scheduleReminders(client);
+-  loadShitposts().catch((err) => logger.error({ err }, '[SHITPOST] Error loading shitposts'));
+-  loadMedia().catch((err) => console.error('[SHITPOST] Error loading media:', err));
+-  // Initial birthday check
+-  checkBirthdays().catch((err) => console.error('[BIRTHDAY] Error in initial check:', err));
+-
+-  // Schedule hourly checks aligned to :00 minute boundary
+-  const now = new Date();
+-  const msToNextHour = (60 - now.getMinutes()) * 60 * 1000 - now.getSeconds() * 1000 - now.getMilliseconds();
+-  setTimeout(() => {
+-    checkBirthdays().catch((err) => console.error('[BIRTHDAY] Error in scheduled check:', err));
+-    setInterval(() => {
+-      checkBirthdays().catch((err) => logger.error({ err }, '[BIRTHDAY] Error in scheduled check'));
+-    }, 60 * 60 * 1000);
+-  }, msToNextHour > 0 ? msToNextHour : 60 * 60 * 1000);
+-});
+-
+-// Rate-limit helper: small delay between guild operations to avoid hitting global limits
+-const RATE_LIMIT_DELAY_MS = 250;
+-function sleep(ms) {
+-  return new Promise((resolve) => setTimeout(resolve, ms));
+-}
+-
+-// ---- GigaSlothy port: automatic birthday announcements ----
+-async function checkBirthdays() {
+-  const now = new Date();
+-  const today = { month: now.getMonth() + 1, day: now.getDate() };
+-  const birthdays = await dataStore.getBirthdays();
+-
+-  const todaysUsers = Object.entries(birthdays).filter(
+-    ([, b]) => b.month === today.month && b.day === today.day
+-  );
+-
+-  if (!todaysUsers.length) return;
+-
+-  const year = now.getFullYear();
+-  const unannounced = [];
+-  for (const [uid] of todaysUsers) {
+-    if (!(await dataStore.wasBirthdayAnnounced(uid, year))) unannounced.push([uid]);
+-  }
+-  if (!unannounced.length) return;
+-
+-  const guilds = [...client.guilds.cache.values()];
+-  for (let i = 0; i < guilds.length; i++) {
+-    const guild = guilds[i];
+-    try {
+-      // Try configured announcement channel first
+-      let channel = null;
+-      const configuredChannelId = await dataStore.getAnnouncementChannelId(guild.id);
+-      if (configuredChannelId) {
+-        channel = guild.channels.cache.get(configuredChannelId);
+-      }
+-      // Fallback to auto-detect
+-      if (!channel) {
+-        channel =
+-          guild.channels.cache.find((c) => c.name === 'general' || c.name.includes('general')) ||
+-          guild.channels.cache.find(
+-            (c) => c.type === 0 && c.permissionsFor(guild.members.me).has('SendMessages')
+-          );
+-      }
+-      if (!channel) continue;
+-
+-      const mentions = unannounced.map(([uid]) => `<@${uid}>`).join(' ');
+-      const msg = await phraseManager.getPhrase('reminders', 'birthdayAnnouncement', {
+-        mentions,
+-      });
+-      await channel.send(msg);
+-      for (const [uid] of unannounced) await dataStore.markBirthdayAnnounced(uid, year);
+-    } catch (err) {
+-      logger.error({ err }, `[BIRTHDAY] Error in guild ${guild.id}`);
+-    }
+-    // Rate-limit delay between guilds (skip after last)
+-    if (i < guilds.length - 1) await sleep(RATE_LIMIT_DELAY_MS);
+-  }
+-}
+-// ---- Voice inactivity timeout ----
+-// Disconnect from voice channels after 10 minutes of inactivity
+-setInterval(() => {
+-  for (const guild of client.guilds.cache.values()) {
+-    const queue = distube.getQueue(guild.id);
+-    if (queue && queue.voiceChannel) {
+-      const members = queue.voiceChannel.members.filter((m) => !m.user.bot);
+-      if (members.size === 0) {
+-        logger.info(`[Voice] No users in ${guild.name}, disconnecting.`);
+-        distube.stop(guild.id);
+-        queue.voiceChannel.leave().catch((err) => logger.error({ err }, '[Voice] Error leaving channel'));
+-      }
+-    }
+-  }
+-}, 10 * 60 * 1000); // Check every 10 minutes
+-
+-client.on('guildCreate', async (guild) => {
+-  // Auto-register commands in newly joined servers
+-  try {
+-    const { bpCommandData } = await import('./bpCommand.js');
+-    const data = bpCommandData().toJSON();
+-    await guild.commands.set([data]);
+-    logger.info(`Registered /bp in new guild: ${guild.name}`);
+-  } catch (err) {
+-    logger.error({ err }, 'Error registering commands in new guild');
+-  }
+-});
+-
+-client.on('interactionCreate', (interaction) => {
+-  handleInteraction(interaction);
+-});
+-
+-// Trigger words handler (GigaSlothy port)
+-client.on('messageCreate', (message) => {
+-  handleMessage(message).catch((err) => logger.error({ err }, '[messageCreate] Error'));
+-});
+-
+-// ---- Process-level error guards (prevent crashes from unhandled async) ----
+-process.on('unhandledRejection', (err) => {
+-  logger.error({ err }, 'Unhandled rejection');
+-});
+-process.on('uncaughtException', (err) => {
+-  logger.error({ err }, 'Uncaught exception');
+-});
+-process.on('warning', (warning) => {
+-  logger.warn({ message: warning.message }, '[node warning]');
+-});
+-
+-client.login(config.token).catch((err) => {
+-  logger.error({ err }, 'Failed to login');
+-  process.exit(1);
+-});
+-
+-export { client, distube };
+diff --git a/src/logger.js.bak b/src/logger.js.bak
+deleted file mode 100644
+index 0c8393c..0000000
+--- a/src/logger.js.bak
++++ /dev/null
+@@ -1,67 +0,0 @@
+-/**
+- * logger.js - Structured logging with pino
+- * Redacts sensitive data (tokens, user IDs)
+- */
+-const pino = require('pino');
+-const fs = require('fs');
+-const path = require('path');
+-
+-const isDev = process.env.NODE_ENV !== 'production';
+-
+-// Ensure logs directory exists
+-const logDir = path.join(__dirname, '..', 'logs');
+-if (!fs.existsSync(logDir)) {
+-  fs.mkdirSync(logDir, { recursive: true });
+-}
+-
+-// Redaction rules
+-const redact = {
+-  paths: [
+-    '*.token',
+-    '*.password',
+-    '*.secret',
+-    '*.cookie',
+-    '*.cookiesFile',
+-    '*.authorization',
+-    'req.headers.authorization',
+-    'req.headers.cookie',
+-    'user.id',
+-    'guild.id',
+-    'channel.id',
+-    'message.id',
+-  ],
+-  censor: '**REDACTED**',
+-};
+-
+-const transport = isDev
+-  ? {
+-      target: 'pino-pretty',
+-      options: {
+-        colorize: true,
+-        translateTime: 'HH:MM:ss Z',
+-        ignore: 'pid,hostname',
+-        singleLine: true,
+-      },
+-    }
+-  : {
+-      target: 'pino/file',
+-      options: { destination: path.join(logDir, 'bot.log') },
+-    };
+-
+-const logger = pino({
+-  level: process.env.LOG_LEVEL || (isDev ? 'debug' : 'info'),
+-  redact,
+-  transport,
+-  base: {
+-    service: 'bottedplant',
+-    pid: process.pid,
+-  },
+-  timestamp: pino.stdTimeFunctions.isoTime,
+-});
+-
+-// Child logger factory for modules
+-function childLogger(moduleName, meta = {}) {
+-  return logger.child({ module: moduleName, ...meta });
+-}
+-
+-module.exports = { logger, childLogger };
+diff --git a/tsconfig.json b/tsconfig.json
+index de0bd68..9f79004 100644
+--- a/tsconfig.json
++++ b/tsconfig.json
+@@ -1,7 +1,8 @@
+ {
+   "compilerOptions": {
+     "target": "ES2022",
+-    "module": "CommonJS",
++    "module": "ESNext",
++    "moduleResolution": "bundler",
+     "lib": ["ES2022"],
+     "allowJs": true,
+     "checkJs": true,
+@@ -10,16 +11,16 @@
+     "esModuleInterop": true,
+     "skipLibCheck": true,
+     "forceConsistentCasingInFileNames": true,
+-    "moduleResolution": "node",
+     "resolveJsonModule": true,
+     "isolatedModules": true,
+     "declaration": false,
+-    "baseUrl": ".",
++    "allowImportingTsExtensions": true,
++    "verbatimModuleSyntax": true,
+     "paths": {
+-      "@/*": ["src/*"]
++      "@/*": ["./src/*"]
+     },
+     "types": ["node", "jest"]
+   },
+   "include": ["src/**/*.js", "scripts/**/*.js"],
+   "exclude": ["node_modules", "dist", "data"]
+-}
+\ No newline at end of file
++}

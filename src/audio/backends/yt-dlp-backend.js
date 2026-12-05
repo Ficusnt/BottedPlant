@@ -172,7 +172,31 @@ export const YtDlpBackend = {
     const supported = ['youtube', 'soundcloud', 'bandcamp', 'vimeo', 'twitch', 'bilibili', 'twitter', 'tiktok'];
     return supported.includes(platform.toLowerCase());
   },
-  
+
+  /**
+   * Playback control is not implemented on the yt-dlp backend.
+   * The yt-dlp backend only supports search/getStream.
+   */
+  async play() {
+    throw new Error('Playback control is not supported by the yt-dlp backend');
+  },
+
+  /**
+   * Playback control is not implemented on the yt-dlp backend.
+   * The yt-dlp backend only supports search/getStream.
+   */
+  getQueue() {
+    throw new Error('Playback control is not supported by the yt-dlp backend');
+  },
+
+  /**
+   * Playback control is not implemented on the yt-dlp backend.
+   * The yt-dlp backend only supports search/getStream.
+   */
+  stop() {
+    throw new Error('Playback control is not supported by the yt-dlp backend');
+  },
+
   /**
    * Cleanup
    */

@@ -134,16 +134,19 @@ client.on('messageCreate', async (message) => {
 // ---- Voice inactivity timeout ----
 setInterval(() => {
   for (const guild of client.guilds.cache.values()) {
-    if (distube) {
-      const queue = distube.getQueue(guild.id);
+    try {
+      const backend = getActiveBackend();
+      const queue = backend.getQueue(guild.id);
       if (queue) {
-        const now = Date.now();
-        const lastActivity = queue.lastActivity || queue.playing?.timestamp || now;
-        if (now - lastActivity > 10 * 60 * 1000) {
-          logger.info(`[VoiceTimeout] Disconnecting from ${guild.name} (inactive)`);
-          queue.stop();
+        const voiceChannel = queue.voiceChannel;
+        const hasListeners = voiceChannel?.members?.some(m => !m.user.bot);
+        if (!hasListeners) {
+          logger.info(`[VoiceTimeout] Disconnecting from ${guild.name} (no listeners)`);
+          backend.stop(guild.id);
         }
       }
+    } catch (err) {
+      // Backend may not be ready yet; skip this tick
     }
   }
 }, 60 * 1000);
@@ -153,9 +156,14 @@ async function checkBirthdays() {
   const now = new Date();
   if (now.getHours() !== 10 || now.getMinutes() !== 0) {return;}
 
-  const birthdays = await dataStore.getAllBirthdays();
+  const birthdays = await dataStore.getBirthdays();
   const today = { month: now.getMonth() + 1, day: now.getDate() };
-  const todaysUsers = Object.entries(birthdays).filter(([, b]) => b.month === today.month && b.day === today.day);
+  const todaysUsers = Object.entries(birthdays).filter(([, b]) => {
+    const parsed = b.month != null && b.day != null
+      ? { month: b.month, day: b.day }
+      : dataStore.parseBirthdayDate(b.date);
+    return parsed && parsed.month === today.month && parsed.day === today.day;
+  });
   if (!todaysUsers.length) {return;}
 
   const year = now.getFullYear();

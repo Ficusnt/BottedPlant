@@ -1,13 +1,10 @@
 import * as phraseManager from './phraseManager.js';
 import { MessageFlags } from 'discord.js';
 import { logger } from './logger.js';
+import { getActiveBackend } from './audio/backends/index.js';
 
 function getVoiceChannel(interaction) {
   return interaction.member.voice.channel || null;
-}
-
-function getQueue(interaction) {
-  return interaction.client.distube.getQueue(interaction.guildId);
 }
 
 async function cmdLeave(interaction) {
@@ -19,8 +16,9 @@ async function cmdLeave(interaction) {
   if (userChannel && userChannel.id !== voiceState.channel.id) {
     return interaction.editReply({ content: await phraseManager.getPhrase('music', 'leaveUserNotInVoice'), flags: MessageFlags.Ephemeral });
   }
-  const queue = getQueue(interaction);
-  if (queue) {interaction.client.distube.stop(interaction.guildId);}
+  const backend = getActiveBackend();
+  const queue = backend.getQueue(interaction.guildId);
+  if (queue) {backend.stop(interaction.guildId);}
   try {
     // Use voiceChannel.leave() instead of voiceState.disconnect() to avoid needing MoveMembers permission
     await voiceState.channel.leave();

@@ -178,7 +178,31 @@ export const LavalinkBackend = {
   getClient() {
     return lavalinkClient;
   },
-  
+
+  /**
+   * Playback control is not implemented on the Lavalink backend.
+   * Distube remains the active backend for voice playback.
+   */
+  async play() {
+    throw new Error('Playback control is not supported by the Lavalink backend');
+  },
+
+  /**
+   * Playback control is not implemented on the Lavalink backend.
+   * Distube remains the active backend for voice playback.
+   */
+  getQueue() {
+    throw new Error('Playback control is not supported by the Lavalink backend');
+  },
+
+  /**
+   * Playback control is not implemented on the Lavalink backend.
+   * Distube remains the active backend for voice playback.
+   */
+  stop() {
+    throw new Error('Playback control is not supported by the Lavalink backend');
+  },
+
   /**
    * Cleanup
    */
